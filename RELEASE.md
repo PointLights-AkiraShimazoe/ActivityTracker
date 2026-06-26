@@ -17,12 +17,9 @@ git init
 git add .
 git commit -m "ActivityTracker v0.1.0"
 git branch -M main
-git remote add origin https://github.com/<あなたのユーザー名>/ActivityTracker.git
+git remote add origin https://github.com/PointLights-AkiraShimazoe/ActivityTracker.git
 git push -u origin main
 ```
-
-> `.iss` 内の `MyAppURL` と、`README.md` のダウンロードリンクの `pointlights/ActivityTracker`
-> を実際のリポジトリ名に置き換えておくと、リンクが正しくなります。
 
 ## 2. リリース: タグを打つだけ
 
@@ -36,8 +33,8 @@ git push origin v0.1.0
 2. Inno Setup でインストーラー `ActivityTracker-Setup-0.1.0.exe` をビルド
 3. **Release を自動作成し、インストーラーと exe を添付**
 
-数分後、`https://github.com/<ユーザー名>/ActivityTracker/releases` にダウンロード可能な
-インストーラーが公開されます。他社にはこの Releases ページの URL を共有すればOKです。
+数分後、`https://github.com/PointLights-AkiraShimazoe/ActivityTracker/releases` に
+ダウンロード可能なインストーラーが公開されます。他社にはこの Releases ページの URL を共有すればOKです。
 
 ## 3. 次バージョンの出し方
 - `tracker/__init__.py` の `__version__` を更新(例: 0.1.1)。

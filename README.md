@@ -13,7 +13,7 @@ Windows のバックグラウンドで常駐し、**アクティブなウィン�
 
 ## ダウンロード / インストール
 
-1. [**Releases ページ**](https://github.com/pointlights/ActivityTracker/releases) を開く。
+1. [**Releases ページ**](https://github.com/PointLights-AkiraShimazoe/ActivityTracker/releases) を開く。
 2. 最新版の `ActivityTracker-Setup-0.1.0.exe` をダウンロード。
 3. 実行してインストール(管理者権限不要・ユーザー領域にインストール)。
    インストール中に「デスクトップショートカット」「ログオン時に自動起動」を任意で選べます。

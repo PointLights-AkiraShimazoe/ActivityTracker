@@ -7,7 +7,7 @@
 #endif
 #define MyAppName "ActivityTracker"
 #define MyAppPublisher "PointLights for entertainment"
-#define MyAppURL "https://github.com/pointlights/ActivityTracker"
+#define MyAppURL "https://github.com/PointLights-AkiraShimazoe/ActivityTracker"
 #define MyAppExeName "ActivityTracker.exe"
 
 [Setup]
