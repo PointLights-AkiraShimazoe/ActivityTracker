@@ -1,0 +1,67 @@
+name: Build & Release
+
+# v0.1.0 のようなタグを push すると、Windows 環境で exe とインストーラーを
+# 自動ビルドし、GitHub Release に添付します。手動実行(workflow_dispatch)も可。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Build exe (PyInstaller)
+        run: pyinstaller ActivityTracker.spec --noconfirm
+
+      - name: Derive version from tag
+        id: ver
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $ver = $tag -replace '^v',''
+          if (-not $ver) { $ver = "0.1.0" }
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build installer (Inno Setup)
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=${{ steps.ver.outputs.version }} ActivityTracker.iss'
+
+      - name: Upload build artifacts (CI)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ActivityTracker-${{ steps.ver.outputs.version }}
+          path: |
+            installer_output/*.exe
+            dist/ActivityTracker.exe
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ActivityTracker ${{ github.ref_name }}
+          body_path: CHANGELOG.md
+          files: |
+            installer_output/*.exe
+            dist/ActivityTracker.exe

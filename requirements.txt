@@ -1,0 +1,6 @@
+# ActivityTracker 依存パッケージ (Windows / Python 3.9+)
+pywin32>=306
+psutil>=5.9
+pystray>=0.19
+Pillow>=10.0
+matplotlib>=3.7
