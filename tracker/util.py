@@ -5,6 +5,20 @@ from __future__ import annotations
 _FONT_READY = False
 
 
+def log_error(context: str = "") -> None:
+    """未処理例外のトレースバックを %APPDATA%/ActivityTracker/errors.log に追記。"""
+    import traceback
+    import time
+    try:
+        from . import config
+        path = config.app_data_dir() / "errors.log"
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')}  {context} ===\n")
+            f.write(traceback.format_exc())
+    except Exception:
+        pass
+
+
 def setup_japanese_font() -> None:
     """matplotlib の既定フォントを日本語対応にする(Windows 標準フォント優先)。"""
     global _FONT_READY

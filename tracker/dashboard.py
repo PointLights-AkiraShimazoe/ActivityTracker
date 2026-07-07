@@ -101,16 +101,32 @@ class TrayApp:
         try:
             while True:
                 cmd = self._ui_queue.get_nowait()
-                self._handle(cmd)
+                try:
+                    self._handle(cmd)
+                except Exception as e:
+                    from .util import log_error
+                    log_error(f"_handle {cmd}")
+                    try:
+                        _info(self._root, self.theme, "エラー",
+                              f"処理に失敗しました:\n{e}")
+                    except Exception:
+                        pass
         except queue.Empty:
             pass
         if not self._quit.is_set():
             self._root.after(200, self._poll_ui_queue)
 
     def _handle(self, cmd):
+        # タプルは (コマンド名, 引数)。日付付きダッシュボード等で使用。
+        arg = None
+        if isinstance(cmd, tuple):
+            cmd, arg = cmd[0], (cmd[1] if len(cmd) > 1 else None)
         if cmd == "launcher":
             self._refresh_theme()
             Launcher(self._root, self.theme, self.cfg, self.db, self)
+        elif cmd == "dashboard_day":
+            IndividualDashboard(self._root, self.theme, self.db, self.cfg,
+                                arg or date.today().isoformat())
         elif cmd == "dashboard_today":
             IndividualDashboard(self._root, self.theme, self.db, self.cfg,
                                 date.today().isoformat())
@@ -135,6 +151,32 @@ class TrayApp:
             self._do_quit()
 
     # -- レポート --------------------------------------------------------
+    def _run_with_progress(self, title, work, ok_msg):
+        """work() をバックグラウンドで実行し、進捗ダイアログを表示。
+        完了後にメインスレッドで結果を通知する(UI を固めない)。"""
+        import threading
+        prog = dialogs.Progress(self._root, self.theme, title,
+                                "レポートを生成しています…\n(初回はフォント準備のため少し時間がかかります)")
+        result = {}
+
+        def worker():
+            try:
+                work()
+                result["ok"] = True
+            except Exception as e:
+                result["err"] = str(e)
+            self._root.after(0, finish)
+
+        def finish():
+            prog.close()
+            if result.get("ok"):
+                _info(self._root, self.theme, "PDF出力", ok_msg)
+            else:
+                _info(self._root, self.theme, "PDF出力エラー",
+                      result.get("err", "不明なエラー"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def _export_personal_report(self):
         rng = _ask_period(self._root, self.theme, "個人レポート期間")
         if not rng:
@@ -144,11 +186,10 @@ class TrayApp:
         out = _save_path(self._root, f"activity_personal_{start}_{end}.pdf")
         if not out:
             return
-        try:
-            report.export_period_report(self.db, self.cfg, start, end, out)
-            _info(self._root, self.theme, "PDF出力", f"出力しました:\n{out}")
-        except Exception as e:
-            _info(self._root, self.theme, "PDF出力エラー", str(e))
+        self._run_with_progress(
+            "個人レポート生成中",
+            lambda: report.export_period_report(self.db, self.cfg, start, end, out),
+            f"出力しました:\n{out}")
 
     def _export_team_report(self):
         share_dir = self.cfg.get("share", {}).get("export_dir", "")
@@ -165,11 +206,10 @@ class TrayApp:
         out = _save_path(self._root, f"activity_team_{start}_{end}.pdf")
         if not out:
             return
-        try:
-            report.export_team_report(users, start, end, out)
-            _info(self._root, self.theme, "PDF出力", f"出力しました:\n{out}")
-        except Exception as e:
-            _info(self._root, self.theme, "PDF出力エラー", str(e))
+        self._run_with_progress(
+            "チームレポート生成中",
+            lambda: report.export_team_report(users, start, end, out),
+            f"出力しました:\n{out}")
 
     def _do_quit(self):
         self._quit.set()
@@ -235,30 +275,33 @@ class IndividualDashboard:
 
         bar_card = ttk.Frame(left, style="Card.TFrame", padding=14)
         bar_card.pack(fill="both", expand=True)
-        ttk.Label(bar_card, text="アプリ別 稼働時間", style="H2.TLabel"
-                  ).pack(anchor="w", pady=(0, 8))
-        self.bar_canvas = tk.Canvas(bar_card, bg=theme.c("surface"),
+        ttk.Label(bar_card, text="アプリ別 稼働時間(バーをクリックで内訳)",
+                  style="H2.TLabel").pack(anchor="w", pady=(0, 8))
+        bar_wrap = ttk.Frame(bar_card, style="Card.TFrame")
+        bar_wrap.pack(fill="both", expand=True)
+        self.bar_canvas = tk.Canvas(bar_wrap, bg=theme.c("surface"),
                                     highlightthickness=0)
-        self.bar_canvas.pack(fill="both", expand=True)
+        vsb = ttk.Scrollbar(bar_wrap, orient="vertical",
+                            command=self.bar_canvas.yview)
+        self.bar_canvas.configure(yscrollcommand=vsb.set)
+        vsb.pack(side="right", fill="y")
+        self.bar_canvas.pack(side="left", fill="both", expand=True)
         self.bar_canvas.bind("<Configure>", self._draw_bars)
+        self.bar_canvas.bind("<MouseWheel>", lambda e: self.bar_canvas.yview_scroll(
+            int(-e.delta / 120), "units"))
 
         right = ttk.Frame(body, padding=8, width=360)
         right.pack(side="right", fill="y")
         right.pack_propagate(False)
-        ttk.Label(right, text="アクティブなアプリ(クリックで内訳)",
+        ttk.Label(right, text="内訳(選択アプリのサブカテゴリ)",
                   font=("", 10, "bold")).pack(anchor="w")
-        self.app_list = tk.Listbox(right, height=7, activestyle="dotbox")
-        _style_listbox(self.app_list, theme)
-        self.app_list.pack(fill="x", pady=(2, 6))
-        self.app_list.bind("<<ListboxSelect>>", self._on_app_select)
-
-        ttk.Label(right, text="内訳", font=("", 10, "bold")).pack(anchor="w")
-        self.detail = ttk.Treeview(right, columns=("t",), show="tree headings", height=6)
+        self.detail = ttk.Treeview(right, columns=("t",), show="tree headings",
+                                   height=14)
         self.detail.heading("#0", text="項目")
         self.detail.heading("t", text="稼働")
-        self.detail.column("#0", width=220)
+        self.detail.column("#0", width=230)
         self.detail.column("t", width=90, anchor="e")
-        self.detail.pack(fill="x", pady=2)
+        self.detail.pack(fill="both", expand=True, pady=2)
 
         ttk.Label(right, text="起動中アプリ(バックグラウンド含む)",
                   font=("", 10, "bold")).pack(anchor="w", pady=(8, 0))
@@ -272,8 +315,7 @@ class IndividualDashboard:
         self.presence.column("act", width=100, anchor="e")
         self.presence.pack(fill="both", expand=True, pady=2)
 
-        self._canvas = None
-        self._app_index: list[str] = []
+        self._selected_app = None
         self.refresh()
 
     def _shift(self, delta):
@@ -289,17 +331,15 @@ class IndividualDashboard:
         rows = self.db.sessions_for_day(self.day)
         total = sum(r["duration"] for r in rows)
         self.total_lbl.config(text=f"総稼働: {fmt_hms(total)}")
+        active_map = {app: sec for app, sec in self.db.app_totals(self.day, self.day)}
+        # 選択中アプリが当日に無ければ解除
+        if self._selected_app not in active_map:
+            self._selected_app = None
+            for i in self.detail.get_children():
+                self.detail.delete(i)
+        else:
+            self._show_breakdown(self._selected_app)
         self._draw_charts()
-        # アプリリスト
-        self.app_list.delete(0, "end")
-        self._app_index = []
-        active_map = {}
-        for app, sec in self.db.app_totals(self.day, self.day):
-            self.app_list.insert("end", f"{app}  —  {fmt_hms(sec)}")
-            self._app_index.append(app)
-            active_map[app] = sec
-        for i in self.detail.get_children():
-            self.detail.delete(i)
         # 起動中アプリ(バックグラウンド含む)。起動時間とうちアクティブ時間を並記。
         for i in self.presence.get_children():
             self.presence.delete(i)
@@ -361,15 +401,17 @@ class IndividualDashboard:
                 cv.tag_bind(sid, "<Leave>", lambda e: self._hide_tip())
 
     def _draw_bars(self, _evt=None):
-        """アプリ別 稼働時間(上位12・角丸カラーバー)をネイティブ描画。"""
+        """アプリ別 稼働時間(全アプリ・角丸カラーバー)。行クリックで内訳表示。"""
         cv = self.bar_canvas
         c = self.theme.c
         cv.delete("all")
+        self._hide_tip()
         W = cv.winfo_width()
         if W < 50:
             W = 820
-        totals = self.db.app_totals(self.day, self.day)[:12]
+        totals = self.db.app_totals(self.day, self.day)        # 全アプリ
         if not totals:
+            cv.configure(scrollregion=(0, 0, W, 40))
             cv.create_text(12, 22, anchor="w", text="この日のデータはありません",
                            fill=c("text_secondary"), font=(FAM, 12))
             return
@@ -377,17 +419,23 @@ class IndividualDashboard:
         left = label_w + 12
         valw = 78
         right = W - valw
-        rowh = 30
+        rowh = 32
         maxv = max(v for _, v in totals) or 1
-        self._hide_tip()
+        total_h = len(totals) * rowh + 8
+        cv.configure(scrollregion=(0, 0, W, total_h))
         for i, (app, sec) in enumerate(totals):
-            y = i * rowh + rowh / 2 + 4
+            top = i * rowh
+            y = top + rowh / 2 + 2
+            rtag = f"row{i}"
+            sel = (app == self._selected_app)
+            rowbg = c("hover") if sel else c("surface")
+            cv.create_rectangle(0, top, W, top + rowh, fill=rowbg, outline="",
+                                tags=rtag)
             cv.create_text(label_w, y, anchor="e", text=_short_app(app, 18),
-                           fill=c("text"), font=(FAM, 11))
-            # 背景トラック
-            _round_bar(cv, left, y - 9, right, y + 9, 9, c("track"))
+                           fill=c("text"), font=(FAM, 11), tags=rtag)
+            cv.addtag_withtag(rtag, _round_bar(cv, left, y - 9, right, y + 9, 9,
+                                               c("track")))
             bw = (right - left) * (sec / maxv)
-            # サブカテゴリ分割(比率で色分け、各セグメントにツールチップ)
             segs = self._sub_segments(app, sec)
             x = left
             multi = len(segs) > 1
@@ -398,6 +446,7 @@ class IndividualDashboard:
                 col = (color_for_index(j) if multi
                        else self.theme.category_color(self._cat(app)))
                 sid = _round_bar(cv, x, y - 9, x + max(4.0, w - 2), y + 9, 9, col)
+                cv.addtag_withtag(rtag, sid)
                 tip = f"{app}  ▸  {sname}\n稼働 {fmt_hms(ssec)}"
                 cv.tag_bind(sid, "<Enter>", lambda e, t=tip: self._show_tip(e, t))
                 cv.tag_bind(sid, "<Motion>", self._move_tip)
@@ -405,7 +454,9 @@ class IndividualDashboard:
                 x += w
             cv.create_text(left + max(18.0, bw) + 8, y, anchor="w",
                            text=fmt_hms(sec), fill=c("text_secondary"),
-                           font=(FAM, 11))
+                           font=(FAM, 11), tags=rtag)
+            cv.tag_bind(rtag, "<Button-1>",
+                        lambda e, a=app: self._show_breakdown(a))
 
     def _sub_segments(self, app, sec):
         """アプリのサブカテゴリ別 (名前, 秒) を返す。creative はディレクトリ集約。"""
@@ -468,23 +519,36 @@ class IndividualDashboard:
                 return r["category"]
         return "other"
 
-    def _on_app_select(self, _evt):
-        sel = self.app_list.curselection()
-        if not sel:
-            return
-        app = self._app_index[sel[0]]
+    def _show_breakdown(self, app):
+        """選択アプリのサブカテゴリ内訳を右パネルに表示し、選択行をハイライト。"""
+        self._selected_app = app
         for i in self.detail.get_children():
             self.detail.delete(i)
         cat = self._cat(app)
         if cat == "creative":
             paths = self.db.paths_for_app(app, self.day, self.day)
-            for n in aggregate_directories(paths):
-                self.detail.insert("", "end",
-                                   text="   " * n.depth + _leaf(n.path),
-                                   values=(fmt_hms(n.seconds),))
+            nodes = aggregate_directories(paths)
+            if nodes:
+                for n in nodes:
+                    self.detail.insert("", "end",
+                                       text="   " * n.depth + _leaf(n.path),
+                                       values=(fmt_hms(n.seconds),))
+            else:
+                # フルパスが無い場合はサブカテゴリ(フォルダ名)で表示
+                for sub, sec in self.db.subcategory_totals(app, self.day, self.day):
+                    self.detail.insert("", "end", text=sub, values=(fmt_hms(sec),))
         else:
-            for sub, sec in self.db.subcategory_totals(app, self.day, self.day):
-                self.detail.insert("", "end", text=sub, values=(fmt_hms(sec),))
+            subs = self.db.subcategory_totals(app, self.day, self.day)
+            if subs:
+                for sub, sec in subs:
+                    self.detail.insert("", "end", text=sub, values=(fmt_hms(sec),))
+            else:
+                self.detail.insert("", "end", text="(サブカテゴリなし)",
+                                   values=("",))
+        try:
+            self._draw_bars()      # 選択ハイライト反映
+        except Exception:
+            pass
 
 
 # ---------------------------------------------------------------------------

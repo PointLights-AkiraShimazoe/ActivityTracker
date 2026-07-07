@@ -20,5 +20,5 @@ if errorlevel 1 (
 )
 
 echo.
-echo 完了: installer_output\ActivityTracker-Setup-0.1.0.exe
+echo 完了: installer_output\ActivityTracker-Setup-0.1.1.exe
 pause

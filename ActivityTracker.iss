@@ -3,7 +3,7 @@
 ; バージョンは ISCC の /DMyAppVersion=... で上書き可能(未指定なら下記既定)。
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0"
+  #define MyAppVersion "0.1.1"
 #endif
 #define MyAppName "ActivityTracker"
 #define MyAppPublisher "PointLights for entertainment"

@@ -8,7 +8,7 @@ overrideredirect + transparentcolor で角丸の枠なしウィンドウを実�
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from . import icons
 from .theme import TRANSPARENT_KEY
@@ -41,6 +41,7 @@ class Launcher:
         self.ctl = controller
         self._imgs = {}            # PhotoImage 保持(GC 防止)
         self._card_frames = []
+        self.day = date.today().isoformat()
 
         self.win = tk.Toplevel(master)
         self.win.overrideredirect(True)
@@ -86,7 +87,7 @@ class Launcher:
         self._body_win = self.canvas.create_window(0, 0, anchor="nw",
                                                     window=body, width=self.W)
         pad = 20
-        today = date.today().isoformat()
+        today = self.day
 
         # --- ヘッダー ---
         header = tk.Frame(body, bg=c("surface"))
@@ -103,7 +104,25 @@ class Launcher:
                                   self._imgs)
         self._seg.frame.pack(side="right", padx=(0, 12))
 
-        # --- 今日のサマリー ---
+        # --- 日付ナビ ---
+        nav = tk.Frame(body, bg=c("surface"))
+        nav.pack(fill="x", padx=pad, pady=(0, 4))
+        prev = tk.Label(nav, text="◀", bg=c("surface"), fg=c("text"),
+                        cursor="hand2", font=(FAM, 14))
+        prev.pack(side="left")
+        prev.bind("<Button-1>", lambda e: self._shift_day(-1))
+        tk.Label(nav, text=self.day, bg=c("surface"), fg=c("text"),
+                 font=(FAM, 13, "bold")).pack(side="left", padx=10)
+        nxt = tk.Label(nav, text="▶", bg=c("surface"), fg=c("text"),
+                       cursor="hand2", font=(FAM, 14))
+        nxt.pack(side="left")
+        nxt.bind("<Button-1>", lambda e: self._shift_day(1))
+        tod = tk.Label(nav, text="今日 ⟳", bg=c("surface"), fg=c("accent"),
+                       cursor="hand2", font=(FAM, 10))
+        tod.pack(side="right")
+        tod.bind("<Button-1>", lambda e: self._goto_today())
+
+        # --- サマリー ---
         totals = self.db.app_totals(today, today)
         total_sec = sum(s for _, s in totals)
         top_app = totals[0][0] if totals else "—"
@@ -115,7 +134,7 @@ class Launcher:
         summ.pack(fill="x", padx=pad, pady=(2, 10))
         inner = tk.Frame(summ, bg=c("surface_alt"))
         inner.pack(fill="x", padx=18, pady=16)
-        tk.Label(inner, text="今日のアクティブ稼働", bg=c("surface_alt"),
+        tk.Label(inner, text="アクティブ稼働", bg=c("surface_alt"),
                  fg=c("text_secondary"), font=(FAM, 12)).pack(anchor="w")
         tk.Label(inner, text=fmt_hms(total_sec) if total_sec else "0m",
                  bg=c("surface_alt"), fg=c("text"),
@@ -184,23 +203,38 @@ class Launcher:
 
     def _mini_chart(self, parent, today, pad):
         import tkinter as tk
+        from tkinter import ttk
         c = self.theme.c
-        totals = self.db.app_totals(today, today)[:6]
+        totals = self.db.app_totals(today, today)          # 全アプリ
         cat_of = {}
         for r in self.db.sessions_for_day(today):
             cat_of.setdefault(r["app"], r["category"])
         rowh = 28
-        height = max(1, len(totals)) * rowh
-        cv = tk.Canvas(parent, bg=c("surface"), highlightthickness=0, height=height)
-        cv.pack(fill="x", padx=pad)
+        visible = 6                                        # 見える行数(超過はスクロール)
+        n = len(totals)
+
+        wrap = tk.Frame(parent, bg=c("surface"))
+        wrap.pack(fill="x", padx=pad)
         if not totals:
-            cv.configure(height=26)
-            cv.create_text(2, 14, anchor="w", text="本日のデータはまだありません",
+            cv = tk.Canvas(wrap, bg=c("surface"), highlightthickness=0, height=26)
+            cv.pack(fill="x")
+            cv.create_text(2, 14, anchor="w", text="この日のデータはありません",
                            fill=c("text_secondary"), font=(FAM, 11))
             return
+        view_h = min(n, visible) * rowh
+        cv = tk.Canvas(wrap, bg=c("surface"), highlightthickness=0, height=view_h)
+        scrollable = n > visible
+        sb_w = 0
+        if scrollable:
+            vsb = ttk.Scrollbar(wrap, orient="vertical", command=cv.yview)
+            cv.configure(yscrollcommand=vsb.set)
+            vsb.pack(side="right", fill="y")
+            sb_w = 16
+        cv.pack(side="left", fill="x", expand=True)
+
         maxv = max(v for _, v in totals) or 1
         label_w = 104
-        right = self.W - 2 * pad - 56
+        right = self.W - 2 * pad - 56 - sb_w
         for i, (app, sec) in enumerate(totals):
             y = i * rowh + rowh / 2
             cv.create_text(label_w, y, anchor="e", text=_short_app(app),
@@ -209,7 +243,7 @@ class Launcher:
             _bar(cv, x0, y - 7, right, y + 7, 7, c("track"))
             bw = (right - x0) * (sec / maxv)
             # サブカテゴリ比率で色分け
-            subs = [(n, s) for n, s in
+            subs = [(nm, s) for nm, s in
                     self.db.subcategory_totals(app, today, today) if s > 0]
             covered = sum(s for _, s in subs)
             if covered < sec - 1:
@@ -228,6 +262,12 @@ class Launcher:
                 x += w
             cv.create_text(x0 + max(14, bw) + 8, y, anchor="w", text=fmt_hms(sec),
                            fill=c("text_secondary"), font=(FAM, 10))
+        cv.configure(scrollregion=(0, 0, self.W, n * rowh))
+        if scrollable:
+            def _wheel(e, _cv=cv):
+                _cv.yview_scroll(int(-e.delta / 120), "units")
+                return "break"    # 外側(ポップアップ本体)へホイールを伝播させない
+            cv.bind("<MouseWheel>", _wheel)
 
     def _action_card(self, parent, icon, title, subtitle, cmd, chip, row, col):
         import tkinter as tk
@@ -260,13 +300,40 @@ class Launcher:
             w.bind("<Leave>", leave)
             w.bind("<Button-1>", lambda e: self._run(cmd))
 
+    # -- 日付ナビ / 再描画 ----------------------------------------------
+    def _rebuild(self):
+        """本体を作り直して即時反映する(テーマ変更・日付切替で共用)。"""
+        self.canvas.delete("all")
+        for w in self.canvas.winfo_children():
+            w.destroy()
+        self._imgs.clear()
+        self._build()
+        self._layout()
+        self._grab_focus()
+
+    def _shift_day(self, delta):
+        d = date.fromisoformat(self.day) + timedelta(days=delta)
+        self.day = d.isoformat()
+        self._rebuild()
+
+    def _goto_today(self):
+        self.day = date.today().isoformat()
+        self._rebuild()
+
     # -- 動作 -----------------------------------------------------------
     def _run(self, cmd):
+        # ポップアップを閉じ、コマンドはトレイと同じキュー経由で実行する。
+        # (破棄直後の同一イベント内でモーダル/ネストイベントループへ入ると固まるため、
+        #  _enqueue でメインのポーリングループ=別イベントサイクルに処理を委譲する)
         self.close()
+        # ダッシュボード系は、ポップアップで表示中の日付を引き継いで開く
+        if cmd == "dashboard_today":
+            cmd = ("dashboard_day", self.day)
         try:
-            self.ctl._handle(cmd)
+            self.ctl._enqueue(cmd)
         except Exception:
-            pass
+            from .util import log_error
+            log_error(f"popup._run {cmd}")
 
     def _on_theme_change(self, mode):
         self.cfg["theme"] = mode
@@ -275,14 +342,7 @@ class Launcher:
         self.theme.set_mode(mode)
         self.theme.apply_ttk(self.master)
         self.theme.apply_matplotlib()
-        # 作り直して即反映
-        self.canvas.delete("all")
-        for w in self.canvas.winfo_children():
-            w.destroy()
-        self._imgs.clear()
-        self._build()
-        self._layout()
-        self._grab_focus()
+        self._rebuild()
 
     def _layout(self):
         """本体の必要高さを測り、作業領域に収まるようウィンドウ高さをクランプ。

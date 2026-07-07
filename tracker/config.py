@@ -78,6 +78,8 @@ DEFAULTS = {
         "designer.exe": "Substance Designer",
         "unrealeditor.exe": "Unreal Engine",
         "ue4editor.exe": "Unreal Engine",
+        "ue5editor.exe": "Unreal Engine",
+        "claude.exe": "Claude",
         "unity.exe": "Unity",
         "code.exe": "VS Code",
         "pycharm64.exe": "PyCharm",
@@ -133,11 +135,35 @@ DEFAULTS = {
         "houdinifx.exe": "creative",
         "substance painter.exe": "creative",
         "designer.exe": "creative",
+        # エクスプローラー: Maya 同様に「操作中フォルダの階層」を集約
+        # (タイトルにフルパスを出す設定が必要。出ない場合はフォルダ名で表示)
+        "explorer.exe": "creative",
         # ブラウザ (サブ = アクセス中サービス)
         "chrome.exe": "browser",
         "msedge.exe": "browser",
         "firefox.exe": "browser",
         "brave.exe": "browser",
+    },
+
+    # アプリ固有のサブカテゴリ抽出ルール(ウィンドウタイトルから)。
+    # キー: process 名(小文字) または ブラウザ統合アプリの表示名。
+    # mode:
+    #   before_kw : 区切りで分割し、kw を含む要素の「直前」の要素を採用
+    #               (例: "Map - MyProject - Unreal Editor" -> "MyProject")
+    #   strip_kw  : タイトルから kw と区切りを除去した残り(例: Claude のセッション名)
+    #   first     : 先頭要素(exclude に該当する語は飛ばす。P4V のワークスペース等)
+    "app_subcategory": {
+        "p4v.exe": {"mode": "first",
+                    "exclude": ["p4v", "helix", "perforce", "visual client"]},
+        "unrealeditor.exe": {"mode": "before_kw",
+                             "kw": ["Unreal Editor", "Unreal Engine"]},
+        "ue4editor.exe": {"mode": "before_kw",
+                          "kw": ["Unreal Editor", "Unreal Engine"]},
+        "ue5editor.exe": {"mode": "before_kw",
+                          "kw": ["Unreal Editor", "Unreal Engine"]},
+        "claude.exe": {"mode": "strip_kw", "kw": ["Claude"]},
+        "Claude": {"mode": "strip_kw", "kw": ["Claude"]},   # ブラウザ統合の Claude
+        "Asana": {"mode": "before_kw", "kw": ["Asana"]},    # 開いているプロジェクト
     },
 
     # ブラウザのタイトルから拾うサービス名のキーワード(部分一致, 小文字比較)。

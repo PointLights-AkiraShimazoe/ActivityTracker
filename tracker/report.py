@@ -6,6 +6,11 @@ matplotlib の PdfPages で複数ページの PDF を自前生成する(追加�
 
 from __future__ import annotations
 
+import matplotlib
+# GUI 非依存の Agg バックエンドに固定。アプリの Tk メインループ実行中に
+# pyplot が GUI バックエンド(TkAgg)で図を作ろうとすると固まるため、それを防ぐ。
+matplotlib.use("Agg")
+
 from datetime import datetime
 
 from .util import setup_japanese_font, fmt_hms, CATEGORY_COLORS, color_for_index
@@ -13,8 +18,8 @@ from .classifier import aggregate_directories
 
 
 def _new_page(pdf, title, subtitle=""):
-    import matplotlib.pyplot as plt
-    fig = plt.figure(figsize=(11.69, 8.27))   # A4 横
+    from matplotlib.figure import Figure
+    fig = Figure(figsize=(11.69, 8.27))        # A4 横(pyplot 非依存=スレッド安全)
     fig.suptitle(title, fontsize=18, x=0.07, ha="left", y=0.96)
     if subtitle:
         fig.text(0.07, 0.92, subtitle, fontsize=10, color="#5F6368")
@@ -41,7 +46,6 @@ def _hbar(ax, labels, values, colors=None, unit="h"):
 def export_period_report(db, cfg, start_day: str, end_day: str,
                          out_path: str) -> str:
     setup_japanese_font()
-    import matplotlib.pyplot as plt
     from matplotlib.backends.backend_pdf import PdfPages
 
     app_totals = db.app_totals(start_day, end_day)
@@ -72,14 +76,14 @@ def export_period_report(db, cfg, start_day: str, end_day: str,
                     autopct="%1.0f%%", textprops={"fontsize": 8})
             ax2.set_title("カテゴリ比率")
         pdf.savefig(fig)
-        plt.close(fig)
+        fig.clear()
 
         # --- 日別推移 ---
         fig = _new_page(pdf, "日別 稼働推移", f"{start_day} 〜 {end_day}")
         ax = fig.add_axes([0.08, 0.12, 0.86, 0.72])
         _daily_stacked(ax, db, start_day, end_day)
         pdf.savefig(fig)
-        plt.close(fig)
+        fig.clear()
 
         # --- 起動中アプリ(バックグラウンド含む) ---
         pres = db.presence_totals(start_day, end_day)
@@ -102,7 +106,7 @@ def export_period_report(db, cfg, start_day: str, end_day: str,
             ax.legend(fontsize=8)
             ax.spines[["top", "right"]].set_visible(False)
             pdf.savefig(fig)
-            plt.close(fig)
+            fig.clear()
 
         # --- サブカテゴリ詳細(連絡 / ブラウザ) ---
         for app, _ in app_totals:
@@ -117,7 +121,7 @@ def export_period_report(db, cfg, start_day: str, end_day: str,
                 ax = fig.add_axes([0.1, 0.12, 0.8, 0.72])
                 _hbar(ax, [s for s, _ in subs], [v for _, v in subs])
                 pdf.savefig(fig)
-                plt.close(fig)
+                fig.clear()
 
         # --- 制作ツール: ディレクトリ集約 ---
         for app, _ in app_totals:
@@ -131,7 +135,7 @@ def export_period_report(db, cfg, start_day: str, end_day: str,
                             "同一フォルダ以下の作業量(分岐点単位)")
             _dir_table(fig, nodes[:25])
             pdf.savefig(fig)
-            plt.close(fig)
+            fig.clear()
 
     return out_path
 
@@ -201,7 +205,6 @@ def _dir_table(fig, nodes):
 # ---------------------------------------------------------------------------
 def export_team_report(users, start_day: str, end_day: str, out_path: str) -> str:
     setup_japanese_font()
-    import matplotlib.pyplot as plt
     from matplotlib.backends.backend_pdf import PdfPages
     from . import team as team_mod
 
@@ -226,7 +229,7 @@ def export_team_report(users, start_day: str, end_day: str, out_path: str) -> st
             lines.append(f"・{name}  {ts}")
         ax2.text(0, 1, "\n".join(lines), va="top", fontsize=9)
         pdf.savefig(fig)
-        plt.close(fig)
+        fig.clear()
 
         # --- アプリ別: 誰がどれだけ(上位アプリごと) ---
         for app, _ in app_totals[:6]:
@@ -237,7 +240,7 @@ def export_team_report(users, start_day: str, end_day: str, out_path: str) -> st
             ax = fig.add_axes([0.12, 0.12, 0.76, 0.72])
             _hbar(ax, [u for u, _ in by_user], [v for _, v in by_user])
             pdf.savefig(fig)
-            plt.close(fig)
+            fig.clear()
 
         # --- チーム 起動量(バックグラウンド含む) ---
         pres = team_mod.team_presence_totals(users, start_day, end_day)
@@ -259,7 +262,7 @@ def export_team_report(users, start_day: str, end_day: str, out_path: str) -> st
             ax.legend(fontsize=8)
             ax.spines[["top", "right"]].set_visible(False)
             pdf.savefig(fig)
-            plt.close(fig)
+            fig.clear()
 
         # --- プロジェクト稼働率 ---
         projects = team_mod.project_utilization(users, start_day, end_day)
@@ -284,7 +287,7 @@ def export_team_report(users, start_day: str, end_day: str, out_path: str) -> st
                 lines.append("")
             ax2.text(0, 1, "\n".join(lines), va="top", fontsize=8.5)
             pdf.savefig(fig)
-            plt.close(fig)
+            fig.clear()
 
     return out_path
 

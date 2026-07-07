@@ -44,9 +44,13 @@ class Classifier:
 
         if category == "creative":
             full_path = extract_path(title)
-            # サブカテゴリは集約前は「ファイルの親ディレクトリ」を暫定で入れておく。
-            # 期間集約は aggregate_directories() が full_path 群から行う。
-            sub = parent_dir(full_path) if full_path else ""
+            if full_path:
+                # 集約前は「ファイルの親ディレクトリ」を暫定で入れる。
+                # 期間集約は aggregate_directories() が full_path 群から行う。
+                sub = parent_dir(full_path)
+            else:
+                # フルパスが取れない場合(エクスプローラー等)はフォルダ/窓名で代替
+                sub = _title_remainder(title, app)
             return Classification(process, app, category, sub, full_path)
 
         if category == "communication":
@@ -59,11 +63,17 @@ class Classifier:
             # ブラウザのサブカテゴリにせず、そのアプリ自体として計上・統合する。
             promo = self.cfg.get("browser_app_services", {}).get(sub)
             if promo:
+                # ブラウザ接尾辞を除いたタイトルからアプリ固有サブカテゴリを抽出
+                clean = _strip_browser_suffix(title, self.cfg)
+                sub2 = extract_app_subcategory(promo["app"], promo["app"],
+                                               clean, self.cfg)
                 return Classification(process, promo["app"],
-                                      promo.get("category", "other"), "", "")
+                                      promo.get("category", "other"), sub2, "")
             return Classification(process, app, category, sub, "")
 
-        return Classification(process, app, "other", "", "")
+        # その他: アプリ固有のサブカテゴリ抽出ルールがあれば適用
+        sub = extract_app_subcategory(process, app, title, self.cfg)
+        return Classification(process, app, "other", sub, "")
 
 
 # ---------------------------------------------------------------------------
@@ -229,6 +239,74 @@ def _extract_call_name(title: str, cfg: dict) -> str:
         # 英数字とハイフンのみ(会議ID)は不採用
         if pl and not re.fullmatch(r"[a-z0-9\-]{4,}", pl, re.IGNORECASE):
             return pl
+    return ""
+
+
+def _strip_browser_suffix(title: str, cfg: dict) -> str:
+    t = title or ""
+    for suf in cfg.get("browser_title_suffixes", []):
+        if t.endswith(suf):
+            return t[: -len(suf)]
+    # 既知接尾辞が無い場合も末尾のブラウザ名を緩く除去
+    t = re.sub(r"\s*[-–—]\s*(Google Chrome|Microsoft Edge|Mozilla Firefox|Brave)\s*$",
+               "", t)
+    return t
+
+
+def _split_segments(title: str) -> list[str]:
+    return [p.strip() for p in re.split(r"\s+[-–—|:：]\s+", title or "") if p.strip()]
+
+
+def _title_remainder(title: str, app: str) -> str:
+    """タイトルからアプリ名/区切りを除いた残り(フォルダ名・窓名の代替)。"""
+    t = (title or "").strip()
+    if not t:
+        return ""
+    if app:
+        t = re.sub(re.escape(app), "", t, flags=re.IGNORECASE)
+    parts = _split_segments(t)
+    return parts[0] if parts else t.strip(" -–—|:：")
+
+
+def extract_app_subcategory(key_process: str, app: str, title: str,
+                            cfg: dict) -> str:
+    """アプリ固有のサブカテゴリ抽出ルール(config.app_subcategory)を適用する。"""
+    rules = cfg.get("app_subcategory", {})
+    rule = rules.get(key_process) or rules.get(app)
+    if not rule:
+        return ""
+    return _apply_subcat_rule(rule, title)
+
+
+def _apply_subcat_rule(rule: dict, title: str) -> str:
+    t = (title or "").strip()
+    if not t:
+        return ""
+    mode = rule.get("mode")
+    kws = rule.get("kw", [])
+    parts = _split_segments(t)
+
+    if mode == "before_kw":
+        for i, p in enumerate(parts):
+            if any(k.lower() in p.lower() for k in kws):
+                return parts[i - 1] if i - 1 >= 0 else ""
+        return parts[0] if parts else ""
+
+    if mode == "strip_kw":
+        out = t
+        for k in kws:
+            out = re.sub(re.escape(k), "", out, flags=re.IGNORECASE)
+        out = re.sub(r"\s+[-–—|:：]\s+", " ", out).strip(" -–—|:：　")
+        return out
+
+    if mode == "first":
+        excl = [e.lower() for e in rule.get("exclude", [])]
+        for p in parts:
+            pl = p.lower()
+            if not any(x in pl for x in excl):
+                return p
+        return ""
+
     return ""
 
 

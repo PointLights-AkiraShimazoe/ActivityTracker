@@ -1,6 +1,6 @@
 # ActivityTracker
 
-![version](https://img.shields.io/badge/version-0.1.0-blue) ![license](https://img.shields.io/badge/license-MIT-green) ![platform](https://img.shields.io/badge/platform-Windows-lightgrey)
+![version](https://img.shields.io/badge/version-0.1.1-blue) ![license](https://img.shields.io/badge/license-MIT-green) ![platform](https://img.shields.io/badge/platform-Windows-lightgrey)
 
 Windows のバックグラウンドで常駐し、**アクティブなウィンドウの稼働時間**を計測して
 24時間グラフ・PDFレポート・チーム集計にまとめるツール。
@@ -14,7 +14,7 @@ Windows のバックグラウンドで常駐し、**アクティブなウィン�
 ## ダウンロード / インストール
 
 1. [**Releases ページ**](https://github.com/PointLights-AkiraShimazoe/ActivityTracker/releases) を開く。
-2. 最新版の `ActivityTracker-Setup-0.1.0.exe` をダウンロード。
+2. 最新版の `ActivityTracker-Setup-0.1.1.exe` をダウンロード。
 3. 実行してインストール(管理者権限不要・ユーザー領域にインストール)。
    インストール中に「デスクトップショートカット」「ログオン時に自動起動」を任意で選べます。
 4. 起動するとタスクトレイにアイコンが常駐します。クリックでポップアップが開きます。
